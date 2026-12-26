@@ -204,7 +204,7 @@ They do not establish multi-tenant transport isolation or lifecycle reclamation.
 The Enroute suites keep each Enroute's objects in a temporary directory. When
 `ELLINDEN_TEST_BUCKET` names a bucket, each Enroute uses a prefix of its own there
 instead, and stores every layer in it and none inline. The tests then need the `aws`
-command-line client. The patch workflow runs all six suites this way against a disposable
+command-line client, which they call with the region `us-east-1`. The patch workflow runs all six suites this way against a disposable
 SeaweedFS container; its steps show how to start one.
 
 ```sh

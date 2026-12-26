@@ -82,7 +82,7 @@ The smallest Ellinden that shows the agent layer working over Enroute.
 ## Phase 1b: Production basics
 
 - [x] Postgres metadata store ([ADR-0020](docs/adr/0020-postgres-store.md)), selectable in `ellinden init` ([local setup](docs/local-development.md#postgres-metadata)), with the Enroute server integration suites run against it in CI ([workflow](.github/workflows/enroute.yml))
-- [x] Object storage configuration guide for Enroute (S3-compatible) ([guide](docs/object-storage.md), with the integration suites run against one S3-compatible service in CI ([workflow](.github/workflows/enroute.yml)))
+- [x] Object storage configuration guide for Enroute (S3-compatible) ([guide](docs/object-storage.md), its steps checked by hand with Enroute 0.3.0; CI runs the integration suites with a bucket ([workflow](.github/workflows/enroute.yml)))
 - [x] Full error code registry, published as part of the API contract ([registry](docs/api/errors.md), [OpenAPI description](docs/api/openapi.json))
 - [x] Provenance fields on changes (agent, model, session ID) ([ADR-0018](docs/adr/0018-commit-provenance.md))
 - [x] CLI as a thin client over the API, with HTTPS, `--json` output and message catalogs for human output (`en` and `zh-TW`) ([CLI](docs/cli.md), [ADR-0019](docs/adr/0019-cli.md), [ADR-0021](docs/adr/0021-cli-tls.md), [loopback TLS test](crates/ellinden-cli/tests/tls.rs))

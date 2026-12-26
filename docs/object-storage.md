@@ -177,19 +177,19 @@ the script, not from running it against a bucket:
 - It calls `docker compose` itself. Without `COMPOSE_FILE` set as above, it
   restarts `enroute` from the image's `file://` configuration.
 
-Until a tested procedure exists, back up an S3 deployment by hand: stop
+There is no tested procedure for an operator yet. Back up an S3 deployment by hand: stop
 `ellinden` and `enroute`, then copy the metadata store, the node disk, and the
-bucket prefix at that same stopped point, and keep the three together. This
-sequence follows from the rule in the backup guide that both parts must match.
-CI tests it with a copy inside one bucket ([what was tested](#what-was-tested)), not
-with your storage provider's tools.
+bucket prefix at that same stopped point, and keep the three together. The integration
+tests restore from such a copy, made [inside one bucket](#what-was-tested). It has not been
+tried with your storage provider's tools.
 
 ## What was tested
 
 **In CI, with the pinned Enroute 0.4.2.** The
 [patch workflow](../.github/workflows/enroute.yml) runs Ellinden's Enroute integration
 suites with one Enroute node and SeaweedFS 4.57 on loopback, over plain HTTP with an
-enforced access key. Every layer goes to the bucket (`inline_layer = 0`), and the
+enforced access key. They use a debug build of Enroute, not the released image, and SQLite
+metadata. Every layer goes to the bucket (`inline_layer = 0`), and the
 workflow fails if a suite stored none there. The suites cover:
 
 - the storage adapter and the [conformance suite](development.md#backend-conformance-suite);
@@ -199,7 +199,8 @@ workflow fails if a suite stored none there. The suites cover:
 - `SIGKILL` of Enroute and a restart on the same bucket;
 - a cold copy: with everything stopped, the metadata, the node state and the bucket prefix
   are copied, the prefix to another one in the same bucket. A deployment on the copies
-  serves the same data and writes only to its own prefix.
+  serves the same data and stores its new layers under its own prefix, and no object is
+  added to the original prefix or removed from it.
 
 The workflow first checks that the store refuses a wrong secret, a second creation with
 `If-None-Match: *`, and an `If-Match` update with an old ETag. It makes these requests one
@@ -217,7 +218,10 @@ certificates, and S3 refused the made-up access key.
 
 Not tested:
 
-- The compose deployment with a bucket and the pinned Enroute 0.4.2, or on a Linux Docker host.
+- With the pinned Enroute 0.4.2: the compose deployment with a bucket, `enroute diagnose`,
+  credentials only in the environment, and the image reaching a store over TLS.
+- The compose deployment with a bucket on a Linux Docker host.
+- Postgres metadata together with a bucket.
 - Reading and writing AWS S3, any other provider, or any endpoint over TLS, and
   workload credentials.
 - Conditional writes that arrive at the same time.
