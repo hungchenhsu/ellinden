@@ -74,6 +74,10 @@ The first, on 2026-12-23 at `863cbef`, also refused a run without the environmen
 6. Still signed out of `ghcr.io`, pull both images by digest and start the release's
    Compose file.
 
+7. In a pull request, point the commands in `README.md`, its translation and
+   `docs/quickstart.md` at the new version, and correct any other text that names the
+   old one.
+
 ## Abandon a version
 
 Abandon the version if the publish job stops once its push step has started, or
@@ -123,7 +127,7 @@ gh api $R/actions/permissions/workflow
 ```
 
 The environment, the tag rulesets and immutable releases were set on 2026-12-23,
-and these settings were last read back on 2026-12-24. The same rulesets were tried on
+and these settings were last read back on 2026-12-27. The same rulesets were tried on
 2026-12-23 on a scratch repository with immutable releases: a workflow's token could
 create a draft release, but neither a `v*` tag nor a published release. After the
 owner published the draft, its tag could not be moved or deleted, and its assets

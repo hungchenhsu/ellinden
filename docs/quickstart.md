@@ -5,34 +5,41 @@ machine. It binds the API to `127.0.0.1:8080` and Git to `127.0.0.1:8083`.
 Docker Engine 28+ and Docker Compose v2 are required. Stock git access needs
 Git 2.50+, and the scripted demo needs Python 3.11+.
 
-The walkthrough takes about five minutes **after the local images are built**.
-A first source build downloads Rust and compiles both services; budget additional
-time and disk space for that step. Once a preview is published, you can
-[use it instead](#use-a-published-preview).
+The walkthrough takes about five minutes with a published preview. Building from
+source takes additional time and disk space.
 
-## Build once and start
+## Start Ellinden
 
-From the repository root:
+### Use a published preview
+
+Download the Compose file of a release on the
+[releases page](https://github.com/hungchenhsu/ellinden/releases) and select it for every
+command on this page. It names both images by digest, and the release notes say how to
+verify them. Connecting an agent needs nothing else. For example, for `0.1.0-pre-alpha.1`:
+
+```sh
+curl -fLO https://github.com/hungchenhsu/ellinden/releases/download/v0.1.0-pre-alpha.1/ellinden-0.1.0-pre-alpha.1-compose.yaml
+export COMPOSE_FILE=ellinden-0.1.0-pre-alpha.1-compose.yaml
+```
+
+The [scripted demo](#run-the-scripted-demo) and the [backup script](backup.md) also need
+the repository. Clone it, check out the release's tag, and put the Compose file into the
+repository root.
+
+Set `COMPOSE_FILE` again in every new shell: in a clone without it, `docker compose up`
+builds from source and uses the same volumes. Where another guide names `compose.yaml`,
+use the release's file instead.
+
+### Build from source
+
+Instead of the steps above, from the root of a clone, in a shell where `COMPOSE_FILE` is
+not set:
 
 ```sh
 docker compose build
 ```
 
-### Use a published preview
-
-Once a preview is on the [releases page](https://github.com/hungchenhsu/ellinden/releases),
-it replaces `docker compose build`. Its Compose file names both images by digest, and
-its release notes say how to verify them. Check out the release's tag, download
-its Compose file into the repository root, and select it for every command on this
-page. For example, for `0.1.0-pre-alpha.1`:
-
-```sh
-export COMPOSE_FILE=ellinden-0.1.0-pre-alpha.1-compose.yaml
-```
-
-Set it again in every new shell: without it, `docker compose up` builds from
-source and uses the same volumes. Where another guide names `compose.yaml`, use
-the release's file instead.
+The first build downloads Rust and compiles both services.
 
 ### Start the services
 

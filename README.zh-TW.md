@@ -1,6 +1,6 @@
 # Ellinden
 
-> **Pre-alpha。** agent 層已經可以完整運作：HTTP／MCP、signed Git 授權、可安全重試的寫入、來源資訊，以及會回收無法到達資料的短命分支，metadata 可存在 SQLite 或 Postgres。可使用[本機 container quickstart](docs/quickstart.md) 試用；第一次從原始碼建置需要額外時間。請不要存放無法重建的資料：部署還不能搬到新的儲存格式（[路線圖](ROADMAP.md)，英文）。
+> **Pre-alpha。** agent 層已經可以完整運作：HTTP／MCP、signed Git 授權、可安全重試的寫入、來源資訊，以及會回收無法到達資料的短命分支，metadata 可存在 SQLite 或 Postgres。可照著[本機 container quickstart](docs/quickstart.md) 試用[最新的預覽版](https://github.com/hungchenhsu/ellinden/releases)。請不要存放無法重建的資料：部署還不能搬到新的儲存格式（[路線圖](ROADMAP.md)，英文）。
 
 [English](README.md)
 
@@ -8,14 +8,16 @@ Ellinden 是開源、以 agent 為主要使用者的 git repo 管理層。agent 
 
 ## 在本機試用
 
-需要 Docker Engine 28+ 與 Compose v2。先 clone 這個 repo，再執行：
+需要 Docker Engine 28+ 與 Compose v2：
 
 ```sh
-docker compose up --build -d --wait
+curl -fLO https://github.com/hungchenhsu/ellinden/releases/download/v0.1.0-pre-alpha.1/ellinden-0.1.0-pre-alpha.1-compose.yaml
+export COMPOSE_FILE=ellinden-0.1.0-pre-alpha.1-compose.yaml
+docker compose up -d --wait
 docker compose exec ellinden ellinden admin connect
 ```
 
-第二個指令會印出 token，以及把 Ellinden 加進 Claude Code 或 Codex 的指令。接著就能請 agent 建立 repo 並 commit；不需要註冊帳號，也不用 checkout，原生 git 可以 clone 結果。其他 client、匯入現有 repo，以及用完會自動清理的分支，請見 [Quickstart](docs/quickstart.md)（英文）。只有 API 與 Git 會發布到主機的 loopback port。這個指令會從釘選的原始碼建置。預覽版發布後會列在 [Releases 頁面](https://github.com/hungchenhsu/ellinden/releases)，其中的 Compose 檔改用已發布的 image，並以 digest 指定版本。
+最後一個指令會印出 token，以及把 Ellinden 加進 Claude Code 或 Codex 的指令。接著就能請 agent 建立 repo 並 commit；不需要註冊帳號，也不用 checkout，原生 git 可以 clone 結果。其他 client、匯入現有 repo，以及用完會自動清理的分支，請見 [Quickstart](docs/quickstart.md)（英文）。只有 API 與 Git 會發布到主機的 loopback port。Compose 檔以 digest 指定已發布的 image，驗證方法寫在 [release notes](https://github.com/hungchenhsu/ellinden/releases)（英文）。也可以[從原始碼建置](docs/quickstart.md#build-from-source)。
 
 已經在用程式碼託管平台了嗎？請見[如何將 agent 的 commit 交給 Gitea 供人審查](docs/gitea-handoff.md)。
 

@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Ellinden is pre-alpha. Security fixes land on `main` and go into the next preview. Once there are previews on the [releases page](https://github.com/hungchenhsu/ellinden/releases), only the latest one is supported; older ones get no fixes. No version is supported for production use.
+Ellinden is pre-alpha. Security fixes land on `main` and go into the next preview. Only the latest preview on the [releases page](https://github.com/hungchenhsu/ellinden/releases) is supported; older ones get no fixes. No version is supported for production use.
 
 ## Reporting a vulnerability
 
@@ -14,7 +14,7 @@ Do not open a public issue, pull request, or discussion about a vulnerability.
 
 Include:
 
-- the affected component and commit
+- the affected component, and its version or commit
 - steps to reproduce
 - the impact, for example data exposure, data loss, or cross-tenant access
 
