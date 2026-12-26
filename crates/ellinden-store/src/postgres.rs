@@ -890,18 +890,15 @@ impl Store for PostgresStore {
         tenant: &TenantId,
         id: &RepositoryId,
     ) -> StoreResult<RepositoryRecord> {
-        let mut tx = self.readers.begin().await?;
         let row = sqlx::query(
             "SELECT * FROM repositories WHERE tenant_id = $1 AND id = $2 AND state != 'deleted'",
         )
         .bind(tenant.as_str())
         .bind(id.as_str())
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&self.readers)
         .await?
         .ok_or_else(|| request(ErrorCode::NotFound))?;
-        let result = repository(&row)?;
-        tx.commit().await?;
-        Ok(result)
+        repository(&row)
     }
 
     async fn deployment_generation_instances(&self) -> StoreResult<Vec<String>> {
