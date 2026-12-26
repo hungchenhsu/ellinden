@@ -136,3 +136,25 @@ the next round began in the same container, musl's allocator had returned memory
 to 20 to 23 MiB, and mimalloc still held 69 to 77 MiB. In the second run it held 117 to
 133 MiB after the load, and 126 to 148 MiB with `secure`; the highest peak was 166 MiB.
 Writes were not measured.
+
+## Round trips to the metadata store
+
+A CPU profile of `get_repository` with SQLite, on GitHub's amd64 runner, counted about 90
+thread switches for one request at 1 connection. sqlx runs each SQLite connection on a
+thread of its own, so every statement, `BEGIN`, `COMMIT` and connection test is a round trip
+between threads. SQLite itself used about a tenth of the CPU time.
+
+Two kinds of round trip were removed: a test of each pooled connection before use, which
+repeats the one made when it was returned, and a transaction around a single `SELECT`. The
+table compares the images before and after, measured on 2026-12-27 as in the previous
+section but with 3-second runs, commit `c8a04f8` as the base, and mimalloc with `secure` in
+both. No request failed.
+
+| Operation | Connections | amd64 | arm64 |
+| --- | ---: | ---: | ---: |
+| `get_repository` | 1 | 736 → 1002 | 775 → 992 |
+| `get_repository` | 64 | 1277 → 1321 | 915 → 911 |
+
+At 64 connections there is no measurable gain. Requests per second hardly grow from 1
+connection to 64, and the server uses about twice the CPU time for each request. The cause
+is not known.
