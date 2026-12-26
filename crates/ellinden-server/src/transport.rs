@@ -1,6 +1,6 @@
 //! JSON API and stateless MCP Streamable HTTP on the public listener.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use axum::{
     Router,
@@ -413,7 +413,7 @@ async fn mcp(State(state): State<PublicState>, request: Request) -> Response {
                 Err(error) => return reply_response(Reply::error(error, request_id)),
             };
             let tools: Vec<_> = tools()
-                .into_iter()
+                .iter()
                 .filter(|tool| offered(&principal, tool["name"].as_str().unwrap_or_default()))
                 .collect();
             json!({"tools": tools})
@@ -478,7 +478,14 @@ fn offered(principal: &Principal, name: &str) -> bool {
         && !(name == "create_repository" && principal.repositories.is_some())
 }
 
-pub fn tools() -> Vec<Value> {
+/// Every tool's definition. Each MCP tool call looks its name up here, so the
+/// schemas are built once and not for every request.
+pub fn tools() -> &'static [Value] {
+    static TOOLS: LazyLock<Vec<Value>> = LazyLock::new(definitions);
+    &TOOLS
+}
+
+fn definitions() -> Vec<Value> {
     vec![
         tool::<requests::CreateRepository>(
             "create_repository",
