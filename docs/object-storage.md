@@ -33,8 +33,8 @@ the bucket alone, so keep the node disk on persistent storage and back it up.
   deletes layer objects when it reclaims storage.
 - The service must honour conditional writes (`If-Match` and `If-None-Match`
   on PUT). Enroute changes repository state by compare-and-swap, so a service
-  that ignores these headers can lose updates without an error. This was not
-  checked for the tested service.
+  that ignores these headers can lose updates without an error.
+  [CI checks](#what-was-tested) the tested service, one request at a time.
 - Add a lifecycle rule that aborts incomplete multipart uploads after one day
   (`AbortIncompleteMultipartUpload`). Enroute's documentation asks for it:
   an interrupted large upload leaves parts that no listing shows.
@@ -177,56 +177,56 @@ the script, not from running it against a bucket:
 - It calls `docker compose` itself. Without `COMPOSE_FILE` set as above, it
   restarts `enroute` from the image's `file://` configuration.
 
-Until a tested procedure exists, back up an S3 deployment by hand: stop
+There is no tested procedure for an operator yet. Back up an S3 deployment by hand: stop
 `ellinden` and `enroute`, then copy the metadata store, the node disk, and the
-bucket prefix at that same stopped point, and keep the three together. This
-sequence follows from the rule in the backup guide that both parts must match;
-it has not been tested with a bucket.
+bucket prefix at that same stopped point, and keep the three together. The integration
+tests restore from such a copy, made [inside one bucket](#what-was-tested). It has not been
+tried with your storage provider's tools.
 
 ## What was tested
 
-**These checks were made with Enroute 0.3.0.** The pinned Enroute is now 0.4.2
-([ADR-0034](adr/0034-enroute-0-4-2.md)), which stores its objects in another
-format. It has not been run with a bucket.
+**In CI, with the pinned Enroute 0.4.2.** The
+[patch workflow](../.github/workflows/enroute.yml) runs Ellinden's Enroute integration
+suites with one Enroute node and SeaweedFS 4.57 on loopback, over plain HTTP with an
+enforced access key. They use a debug build of Enroute, not the released image, and SQLite
+metadata. Every layer goes to the bucket (`inline_layer = 0`), and the
+workflow fails if a suite stored none there. The suites cover:
 
-On 2026-12-11, with the pinned Enroute `0.3.0-cambium.2` (the same code as
-`0.3.0-ellinden.2` under its code-name label), one node, and
-SeaweedFS 4.57 as the S3-compatible service with an enforced access key. The
-native processes reached it on loopback, and the compose deployment through
-`host.docker.internal` on Docker Desktop for macOS, both over plain HTTP with
-`allow_http=true`. Both used `inline_layer = 0`, a one-second sweep with
-three-second retention, and the quickstart's compaction timings. Each check
-ran once, with release builds:
+- the storage adapter and the [conformance suite](development.md#backend-conformance-suite);
+- the shared operations, HTTP, MCP, and signed Git authorization;
+- branch expiry, and an old generation's layers disappearing from the bucket after
+  compaction, with a sweep every 100 ms;
+- `SIGKILL` of Enroute and a restart on the same bucket;
+- a cold copy: with everything stopped, the metadata, the node state and the bucket prefix
+  are copied, the prefix to another one in the same bucket. A deployment on the copies
+  serves the same data and stores its new layers under its own prefix, and no object is
+  added to the original prefix or removed from it.
 
-- The quickstart's agent loop passed with native processes and with the
-  compose deployment: write without a checkout, idempotent replay, read, a
-  scratch branch that expires, compaction to a new generation, and a clone
-  with stock Git.
-- The bucket then held the active generation's layer and no layer of the old
-  generation. The compose `enroute-data` volume held no objects directory.
-- After `SIGKILL` of both native processes and a restart, a fresh clone
-  returned the same commit. A commit pushed with stock Git was readable from
-  another clone.
-- `enroute diagnose` passed with credentials in `[bucket.credentials]` and
-  with credentials only in the environment, and failed as described above with
-  a wrong secret and with none.
+The workflow first checks that the store refuses a wrong secret, a second creation with
+`If-None-Match: *`, and an `If-Match` update with an old ETag. It makes these requests one
+after another, not concurrently.
 
-These checks used the earlier Debian-based images. On 2026-12-23 the first Enroute
-image without a distribution ([ADR-0033](adr/0033-minimal-container-images.md)),
-still with Enroute 0.3.0, reached AWS S3 over TLS with its own root certificates,
-and S3 refused the made-up access key.
+**By hand, on 2026-12-11, with Enroute 0.3.0** and the same SeaweedFS version, once each:
+
+- The quickstart's agent loop passed with native processes, and with the compose deployment
+  through `host.docker.internal` on Docker Desktop for macOS.
+- `enroute diagnose` passed with credentials in `[bucket.credentials]` and with credentials
+  only in the environment, and failed as described above with a wrong secret and with none.
+
+On 2026-12-23 the Enroute image, still with 0.3.0, reached AWS S3 over TLS with its own root
+certificates, and S3 refused the made-up access key.
 
 Not tested:
 
-- The pinned Enroute 0.4.2 with any bucket.
+- With the pinned Enroute 0.4.2: the compose deployment with a bucket, `enroute diagnose`,
+  credentials only in the environment, and the image reaching a store over TLS.
+- The compose deployment with a bucket on a Linux Docker host.
+- Postgres metadata together with a bucket.
 - Reading and writing AWS S3, any other provider, or any endpoint over TLS, and
   workload credentials.
-- Whether the service enforces conditional writes.
+- Conditional writes that arrive at the same time.
 - The `gs://` and `az://` stores that Enroute also accepts.
 - More than one Enroute node.
-- Loss of the node disk, and backup and restore with a bucket.
-- Enroute's default `inline_layer` and sweep timings, and performance.
-- A Linux Docker host.
+- Loss of the node disk, and a restore from another bucket or from a downloaded copy.
+- Enroute's default `inline_layer` and sweep timings with a bucket, and performance.
 - `scripts/verify_compose.py`, which inspects the `file://` layout.
-
-These checks were run by hand. They are not in CI.
