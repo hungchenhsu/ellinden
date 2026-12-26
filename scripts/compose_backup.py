@@ -12,6 +12,8 @@ deployment's own images and mount points, and starts the services again.
 deployment, first remove it deliberately with `docker compose down --volumes`.
 If a restore fails part way, initialization refuses to start the partial state;
 remove it with `docker compose down --volumes` and restore again.
+Both commands refuse a deployment whose Enroute keeps its objects anywhere but
+in its own volume, such as an S3 bucket: the archives would lack them.
 The hook-key volume is not archived: initialization republishes it from the
 restored metadata. See docs/backup.md.
 """
@@ -20,16 +22,23 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
+import posixpath
+import re
 import subprocess
 import tarfile
+import tomllib
 
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = "manifest.json"
 FORMAT = 1
+ENROUTE_VOLUME = "/var/lib/enroute"
+# The file that the image's entry point passes to Enroute.
+ENROUTE_CONFIG = "/etc/enroute.toml"
 # Archive name, the compose service whose image and mounts are used, the
 # volume's mount point in that service, and entries a complete archive holds.
 VOLUMES = (
@@ -41,7 +50,7 @@ VOLUMES = (
             "state/ellinden.toml",
         ),
     ),
-    ("enroute-data", "enroute", "/var/lib/enroute", ("node",)),
+    ("enroute-data", "enroute", ENROUTE_VOLUME, ("node",)),
 )
 # Written into the metadata volume before extraction and removed only after
 # every archive is in place. Initialization refuses to start while it exists,
@@ -85,6 +94,40 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def objects_directory() -> str:
+    """Where Enroute keeps repository layers, relative to its archived volume.
+
+    Refuses a deployment that keeps them anywhere else. The configuration comes
+    from the existing container and not from the compose files, because this
+    command may have been given other files than the ones that created it.
+    """
+    stream = subprocess.run(
+        ["docker", "compose", "cp", "--follow-link", f"enroute:{ENROUTE_CONFIG}", "-"],
+        cwd=ROOT, check=True, stdout=subprocess.PIPE,
+    ).stdout
+    try:
+        with tarfile.open(fileobj=io.BytesIO(stream)) as archive:
+            contents = next(
+                archive.extractfile(member).read() for member in archive if member.isfile()
+            )
+        uri = tomllib.loads(contents.decode())["bucket"]["uri"]
+        # Enroute expands variables and decodes escapes, which this script does not.
+        plain = re.fullmatch(r"file://(/[^$%?#]+)", uri)
+    except (tarfile.TarError, StopIteration, ValueError, LookupError, TypeError):
+        raise SystemExit(
+            f"Cannot read bucket.uri from {ENROUTE_CONFIG} in the enroute container"
+        ) from None
+    directory = posixpath.normpath(plain[1]) if plain else ""
+    if not directory.startswith(f"{ENROUTE_VOLUME}/"):
+        # The message leaves out the URI, which may name a private bucket or endpoint.
+        raise SystemExit(
+            f"bucket.uri in the enroute container is not a plain file:// path inside "
+            f"{ENROUTE_VOLUME}, so this script cannot back up or restore Enroute's objects; "
+            "see docs/object-storage.md#backup"
+        )
+    return posixpath.relpath(directory, ENROUTE_VOLUME)
+
+
 def check_archive(path: Path, required: tuple[str, ...]) -> None:
     """Refuse an archive that does not hold a complete deployment's state."""
     try:
@@ -107,6 +150,7 @@ def backup(directory: Path, restart: bool) -> None:
             raise SystemExit(
                 f"No {service} container exists in this compose project; nothing to back up"
             )
+    objects = objects_directory()
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     if any(directory.iterdir()):
         raise SystemExit(f"{directory} is not empty; choose a new directory")
@@ -121,7 +165,7 @@ def backup(directory: Path, restart: bool) -> None:
                 in_volume(service, "archive", mount, stdout=output)
                 output.flush()
                 os.fsync(output.fileno())
-            check_archive(path, required)
+            check_archive(path, required + ((objects,) if service == "enroute" else ()))
             archives[name] = sha256(path)
         manifest = {"format": FORMAT, "archives": archives}
         with (directory / MANIFEST).open("x") as output:
@@ -153,16 +197,26 @@ def restore(directory: Path) -> None:
             "The deployment still exists; remove it with `docker compose down --volumes` first"
         )
     compose("create")
-    for name, service, mount, _ in VOLUMES:
-        # Refuse to mix a backup into existing state.
-        try:
-            in_volume(service, "is-empty", mount)
-        except subprocess.CalledProcessError as error:
-            if error.returncode == NO:
-                raise SystemExit(
-                    f"The {name} volume is not empty; remove the deployment first"
-                ) from None
-            raise
+    try:
+        # An archive without the directory that this deployment reads was made
+        # from one with a bucket, before the backup refused it.
+        check_archive(directory / "enroute-data.tar", (objects_directory(),))
+        for name, service, mount, _ in VOLUMES:
+            # Refuse to mix a backup into existing state.
+            try:
+                in_volume(service, "is-empty", mount)
+            except subprocess.CalledProcessError as error:
+                if error.returncode == NO:
+                    raise SystemExit(
+                        f"The {name} volume is not empty; remove the deployment first"
+                    ) from None
+                raise
+    except BaseException:
+        # Only this command's new containers exist. Without them, the next try is
+        # not told to delete volumes, which may have held state before. A failure
+        # here must not hide the refusal, so its result is not checked.
+        subprocess.run(["docker", "compose", "rm", "--force"], cwd=ROOT)
+        raise
     in_volume("ellinden", BEGIN)
     for name, service, mount, _ in VOLUMES:
         with (directory / f"{name}.tar").open("rb") as source:

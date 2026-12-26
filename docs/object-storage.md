@@ -168,14 +168,14 @@ under `data/repos/` too.
 ## Backup
 
 [Backup and restore](backup.md) covers the `file://` deployment only.
-**Do not run `scripts/compose_backup.py` on an S3 deployment.** From reading
-the script, not from running it against a bucket:
+`scripts/compose_backup.py` archives the two volumes, which do not hold the bucket's
+objects, so it reads the configuration in the `enroute` container and refuses an S3
+deployment before it stops anything.
 
-- It archives the metadata and the node state, accepts them as complete, and
-  leaves every repository layer out. Such a backup cannot be restored on its
-  own.
-- It calls `docker compose` itself. Without `COMPOSE_FILE` set as above, it
-  restarts `enroute` from the image's `file://` configuration.
+**Earlier versions of the script do not refuse.** They archive the metadata and the node
+state, report success, and leave every repository layer out. Such a backup cannot be
+restored on its own. The current script refuses to restore one that has no objects
+directory.
 
 Until a tested procedure exists, back up an S3 deployment by hand: stop
 `ellinden` and `enroute`, then copy the metadata store, the node disk, and the
