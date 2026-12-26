@@ -1,9 +1,10 @@
 //! Crash recovery and cold backup of both state directories (docs/backup.md).
 //!
 //! Enroute is killed with SIGKILL after acknowledged writes and restarted on
-//! the same directory. Then both the metadata directory and Enroute's directory
-//! are copied while stopped, and a fresh deployment on the copies must serve
-//! the same data, replay the same idempotent responses, and accept new writes.
+//! the same directory. Then both the metadata directory and Enroute's directory,
+//! and its bucket if it has one, are copied while stopped, and a fresh deployment
+//! on the copies must serve the same data, replay the same idempotent responses,
+//! and accept new writes.
 
 use std::{
     net::TcpListener,
@@ -13,6 +14,7 @@ use std::{
     time::Duration,
 };
 
+use bucket::Bucket;
 use ellinden_backend_enroute::EnrouteBackend;
 use ellinden_server::{
     secrets::{new_token, token_hash},
@@ -21,6 +23,8 @@ use ellinden_server::{
 use ellinden_store::{Bootstrap, compaction::CompactionStore};
 use metadata::{TestMetadata, TestPostgres};
 
+#[path = "common/bucket.rs"]
+mod bucket;
 #[path = "common/metadata.rs"]
 mod metadata;
 use serde_json::{Value, json};
@@ -69,7 +73,8 @@ impl Enroute {
         std::fs::write(
             &config,
             format!(
-                "[bucket]\nuri = 'file://{root}/objects'\n[node]\ndata_dir = '{root}/node'\ninternal_listen = '127.0.0.1:{internal}'\ncpu_threads = 2\n[listen]\napi = '127.0.0.1:{api}'\ngit = '127.0.0.1:{git}'\n[git]\nallow_private_remotes = true\ncreate_on_push = false\n[layers]\ninline_layer = 0\n",
+                "{bucket}[node]\ndata_dir = '{root}/node'\ninternal_listen = '127.0.0.1:{internal}'\ncpu_threads = 2\n[listen]\napi = '127.0.0.1:{api}'\ngit = '127.0.0.1:{git}'\n[git]\nallow_private_remotes = true\ncreate_on_push = false\n[layers]\ninline_layer = 0\n",
+                bucket = Bucket::for_root(root).config(),
                 root = root.display(),
                 internal = ports[2],
                 api = ports[0],
@@ -276,6 +281,10 @@ async fn acknowledged_writes_survive_sigkill_and_a_cold_copy_of_both_directories
     let restored = tempfile::tempdir().unwrap();
     copy_tree(original.path(), restored.path());
     assert_eq!(files(original.path()), files(restored.path()));
+    let original_bucket = Bucket::for_root(&original.path().join("enroute"));
+    let restored_bucket = Bucket::for_root(&restored.path().join("enroute"));
+    original_bucket.copy_to(&restored_bucket);
+    let copied_objects = original_bucket.list("");
     let copied = match metadata.postgres() {
         Some(_) => metadata.cold_copy().await,
         None => metadata_for(restored.path(), None),
@@ -295,6 +304,14 @@ async fn acknowledged_writes_survive_sigkill_and_a_cold_copy_of_both_directories
         .await;
     assert_eq!(after["parent_commit_id"], second["commit_id"]);
     copy.stop(&copied).await;
+    // The copy stored its write in its own bucket, not in the one it came from.
+    assert_eq!(original_bucket.list(""), copied_objects);
+    assert!(
+        restored_bucket
+            .list("")
+            .iter()
+            .any(|object| object.ends_with(".layer") && !copied_objects.contains(object))
+    );
 
     // The original is untouched by writes to the copy.
     let original_again = Deployment::start(original.path(), &metadata).await;

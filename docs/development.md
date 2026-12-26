@@ -199,6 +199,23 @@ from and into sealed repositories, and byte-exact reads of the full path corpus
 after stock-git push and backend copy. The patch workflow runs them in CI.
 They do not establish multi-tenant transport isolation or lifecycle reclamation.
 
+### With an S3-compatible bucket
+
+The Enroute suites keep each Enroute's objects in a temporary directory. When
+`ELLINDEN_TEST_BUCKET` names a bucket, each Enroute uses a prefix of its own there
+instead, and stores every layer in it and none inline. The tests then need the `aws`
+command-line client. The patch workflow runs all six suites this way against a disposable
+SeaweedFS container; its steps show how to start one.
+
+```sh
+ENROUTE_BIN="$PWD/target/enroute/target/debug/enroute" \
+AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... \
+ELLINDEN_TEST_BUCKET='s3://ellinden-test?endpoint=http://127.0.0.1:8333&region=us-east-1&allow_http=true' \
+  cargo test --locked -p ellinden-server --test durability -- --ignored
+```
+
+The tests leave their objects behind, so use a bucket that you can delete.
+
 ## Shared operation tests
 
 ```sh
