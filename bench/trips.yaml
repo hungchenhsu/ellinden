@@ -1,0 +1,7 @@
+services:
+  initialize:
+    image: bench-trips
+  ellinden:
+    image: bench-trips
+  enroute:
+    image: bench-enroute

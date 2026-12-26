@@ -1,0 +1,43 @@
+name: Read benchmark (throwaway)
+on:
+  push:
+    branches: [test/read-benchmark]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  bench:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq wrk > /dev/null
+          gh run download 51992112867 --repo "$GITHUB_REPOSITORY" --name images-${{ matrix.arch }} --dir ../images
+          skopeo copy "oci-archive:$(find ../images -name 'enroute*.tar')" docker-daemon:bench-enroute:latest
+      - run: |
+          build() {
+            git worktree add "../$1" "$2"
+            # The builds share cargo's cache, which compares file times: without
+            # newer times, cargo would reuse the previous variant's program.
+            find "../$1/crates" -type f -exec touch {} +
+            docker build -q --target ellinden -t "bench-$1" "../$1"
+          }
+          build base origin/main
+          build once origin/perf/mcp-tool-definitions
+          build trips origin/perf/fewer-store-round-trips
+          docker images
+      - run: python3 bench/bench.py
+      - if: failure()
+        run: docker compose logs --tail 50

@@ -1,0 +1,7 @@
+services:
+  initialize:
+    image: bench-once
+  ellinden:
+    image: bench-once
+  enroute:
+    image: bench-enroute
