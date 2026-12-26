@@ -142,7 +142,7 @@ Writes were not measured.
 A CPU profile of `get_repository` with SQLite, on GitHub's amd64 runner, counted about 90
 thread switches for one request at 1 connection. sqlx runs each SQLite connection on a
 thread of its own, so every statement, `BEGIN`, `COMMIT` and connection test is a round trip
-between threads. SQLite itself used about a tenth of the CPU time.
+between threads. SQLite itself used about 13% of the CPU time.
 
 Two kinds of round trip were removed: a test of each pooled connection before use, which
 repeats the one made when it was returned, and a transaction around a single `SELECT`. The
@@ -155,6 +155,6 @@ both. No request failed.
 | `get_repository` | 1 | 736 → 1002 | 775 → 992 |
 | `get_repository` | 64 | 1277 → 1321 | 915 → 911 |
 
-At 64 connections there is no measurable gain. Requests per second hardly grow from 1
-connection to 64, and the server uses about twice the CPU time for each request. The cause
-is not known.
+At 64 connections there is no measurable gain. After the change, requests per second at 64
+connections are 32% higher than at 1 on amd64 and 8% lower on arm64, and each request takes
+2.0 and 2.7 times the CPU time. The cause is not known.
