@@ -10,7 +10,7 @@ This procedure takes a **cold** backup of the local compose deployment
 ([quickstart](quickstart.md)). Both services stop while their volumes are
 archived, so the archives are consistent with each other. Online backup is not
 supported yet. A deployment that keeps Enroute's objects in a bucket is not
-covered, and the script must not be run on one
+covered, and the script refuses it
 ([object storage](object-storage.md#backup)). The compose deployment uses SQLite; a deployment that keeps its
 metadata in Postgres must back up that database with Postgres tools, stopped at
 the same point as the backend, together with the whole deployment directory:
@@ -40,11 +40,13 @@ python3 scripts/compose_backup.py backup ~/ellinden-backups/2026-11-10
 ```
 
 The script refuses to run unless both services' containers exist, so it never
-archives fresh empty volumes by mistake. It stops `ellinden` and `enroute` and
+archives fresh empty volumes by mistake. It also refuses unless `bucket.uri` in the
+`enroute` container's configuration is a plain `file:///` path, without variables or
+escapes, inside the `enroute-data` volume. It stops `ellinden` and `enroute` and
 streams each volume as a tar archive from a one-off container that uses the
 deployment's own image and mount points. It checks that each archive holds a
-complete state (the metadata database and keys, and Enroute's node state),
-writes `manifest.json` with each archive's SHA-256, and starts the services
+complete state (the metadata database and keys, and Enroute's node state and
+objects), writes `manifest.json` with each archive's SHA-256, and starts the services
 again, also when the backup fails. Add `--no-restart` to leave them stopped.
 The target directory must be new or empty.
 
@@ -67,11 +69,17 @@ docker compose down --volumes
 python3 scripts/compose_backup.py restore ~/ellinden-backups/2026-11-10
 ```
 
-The script checks the archives against the manifest and for a complete state,
-refuses to continue while any container of the deployment exists, creates the
-volumes, refuses again if any is not empty, and extracts each archive with its
-permissions preserved; the files belong to the containers' unprivileged user.
-It then starts the deployment.
+The script checks the archives against the manifest and for a complete state. It
+refuses to continue while any container of the deployment exists. It then creates the
+containers and volumes, and refuses in three more cases:
+
+- `bucket.uri` does not pass the check above.
+- The archives lack the objects directory that it names.
+- A volume is not empty.
+
+In these cases it removes the containers it created and leaves every volume as it was.
+Otherwise it extracts each archive with its permissions preserved; the files belong to
+the containers' unprivileged user. It then starts the deployment.
 
 While it extracts, a marker in the metadata volume makes initialization refuse
 to start. If a restore fails part way, the deployment therefore cannot be
