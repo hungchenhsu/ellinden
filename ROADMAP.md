@@ -2,7 +2,7 @@
 
 Ellinden is built in phases ([ADR-0001](docs/adr/0001-scope-and-phases.md)). Each phase ships something usable on its own and has exit criteria. Items are checked off in the pull request that completes them.
 
-The phases are listed in the order of work set by [ADR-0025](docs/adr/0025-order-of-work.md): Phase 1b, then Phase 3, then Phase 2. Phase numbers are kept because the ADRs refer to them. After the product rename ([ADR-0027](docs/adr/0027-product-name.md)), a pre-alpha preview is published before the move procedure is built, and a later ADR may reorder the remaining work after early feedback ([ADR-0028](docs/adr/0028-preview-before-moves.md)). Before that preview, the first use is made easier ([ADR-0035](docs/adr/0035-first-use-before-preview.md)).
+The phases are listed in the order of work set by [ADR-0025](docs/adr/0025-order-of-work.md): Phase 1b, then Phase 3, then Phase 2. Phase numbers are kept because the ADRs refer to them. After the product rename ([ADR-0027](docs/adr/0027-product-name.md)), a pre-alpha preview comes before the move procedure is built, and a later ADR may reorder the remaining work after early feedback ([ADR-0028](docs/adr/0028-preview-before-moves.md)). Before that preview, the first use was made easier ([ADR-0035](docs/adr/0035-first-use-before-preview.md)); the first preview was published on 2026-12-27.
 
 ## Phase 0: Foundations
 
@@ -70,7 +70,7 @@ The smallest Ellinden that shows the agent layer working over Enroute.
 - [x] Structured errors with stable codes for every call above
 - [x] MCP server exposing the same operations ([transport and SDK checks](docs/local-development.md#verify-the-transport-and-mcp-client))
 - [x] Cross-tenant denial tests for the API, MCP, and git traffic, plus a check that Enroute's gRPC listener is not reachable from outside ([compose verification](scripts/verify_compose.py))
-- [x] Five-minute quickstart after the initial local image build, plus an example script that drives an agent loop against Ellinden ([walkthrough](docs/quickstart.md); published images come with the first preview)
+- [x] Five-minute quickstart, plus an example script that drives an agent loop against Ellinden ([walkthrough](docs/quickstart.md))
 
 **Exit criteria:**
 
@@ -90,7 +90,7 @@ The smallest Ellinden that shows the agent layer working over Enroute.
 - [x] Backend conformance test suite, run in CI ([suite](docs/development.md#backend-conformance-suite))
 - [x] Crash-recovery and durability tests, and a documented backup and restore procedure ([backup and restore](docs/backup.md))
 - [ ] Tested procedure for moving repositories to another backend ([ADR-0023](docs/adr/0023-backend-migration.md)), run between two Enroute instances
-- [ ] Self-host packaging: release binaries and container images
+- [x] Self-host packaging: release binaries and container images ([first preview](https://github.com/hungchenhsu/ellinden/releases/tag/v0.1.0-pre-alpha.1), [how it is published](docs/releasing.md))
 
 Optional, not part of the exit criteria:
 

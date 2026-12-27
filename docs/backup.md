@@ -11,7 +11,8 @@ This procedure takes a **cold** backup of the local compose deployment
 archived, so the archives are consistent with each other. Online backup is not
 supported yet. A deployment that keeps Enroute's objects in a bucket is not
 covered, and the script refuses it
-([object storage](object-storage.md#backup)). The compose deployment uses SQLite; a deployment that keeps its
+([object storage](object-storage.md#backup)). **The script in `v0.1.0-pre-alpha.1` does
+not refuse:** do not use that one with a bucket. The compose deployment uses SQLite; a deployment that keeps its
 metadata in Postgres must back up that database with Postgres tools, stopped at
 the same point as the backend, together with the whole deployment directory:
 its keys, `ellinden.toml` and `postgres-url`.

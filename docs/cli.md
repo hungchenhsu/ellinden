@@ -6,7 +6,9 @@ behavior of its own.
 
 Set `ELLINDEN_TOKEN` to the token that `admin connect` printed
 ([quickstart](quickstart.md#connect-your-agent)), or read it from the credential file of
-the quickstart's scripted demo, as here:
+the quickstart's scripted demo, as here. Every archive on the
+[releases page](https://github.com/hungchenhsu/ellinden/releases) has the client too, so you
+can use that one instead of building it:
 
 ```sh
 cargo build --release -p ellinden-cli

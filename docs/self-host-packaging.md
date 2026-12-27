@@ -106,8 +106,7 @@ including the signing configuration and private network.
 
 [ADR-0030](adr/0030-preview-release-packaging.md) sets the supported
 platforms, image names, versions, checksums, attestations and how a release
-is authorized. A runner's archive is disposable build evidence. The Phase 1b
-release checklist remains open.
+is authorized. A runner's archive is disposable build evidence.
 
 Before any archive or image is distributed, it also needs:
 

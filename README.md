@@ -1,6 +1,6 @@
 # Ellinden
 
-> **Pre-alpha.** The agent layer works end to end: HTTP/MCP, signed Git authorization, idempotent writes, provenance, and ephemeral branches whose unreachable storage is reclaimed, with SQLite or Postgres metadata. Try the [local container quickstart](docs/quickstart.md); the first source build takes additional time. Do not keep data in it that you cannot recreate: a deployment cannot yet be moved to a newer storage format ([roadmap](ROADMAP.md)).
+> **Pre-alpha.** The agent layer works end to end: HTTP/MCP, signed Git authorization, idempotent writes, provenance, and ephemeral branches whose unreachable storage is reclaimed, with SQLite or Postgres metadata. Try the [latest preview](https://github.com/hungchenhsu/ellinden/releases) with the [local container quickstart](docs/quickstart.md). Do not keep data in it that you cannot recreate: a deployment cannot yet be moved to a newer storage format ([roadmap](ROADMAP.md)).
 
 [繁體中文](README.zh-TW.md)
 
@@ -8,22 +8,24 @@ Ellinden is an open-source, agent-first layer for git repositories. Agents get a
 
 ## Try it locally
 
-With Docker Engine 28+ and Compose v2, from a clone of this repository:
+With Docker Engine 28+ and Compose v2:
 
 ```sh
-docker compose up --build -d --wait
+curl -fLO https://github.com/hungchenhsu/ellinden/releases/download/v0.1.0-pre-alpha.1/ellinden-0.1.0-pre-alpha.1-compose.yaml
+export COMPOSE_FILE=ellinden-0.1.0-pre-alpha.1-compose.yaml
+docker compose up -d --wait
 docker compose exec ellinden ellinden admin connect
 ```
 
-The second command prints a token and the line that adds Ellinden to Claude Code or
+The last command prints a token and the line that adds Ellinden to Claude Code or
 Codex. Then ask your agent to create a repository and commit to it. No account and
 no checkout are needed, and stock git can clone the result. The
 [quickstart](docs/quickstart.md) covers other clients, existing repositories, and
 branches that clean up after themselves. Only API and Git ports are published, on
 loopback.
-The command builds pinned sources. Once a preview is on the
-[releases page](https://github.com/hungchenhsu/ellinden/releases), its Compose file
-runs the published images by digest instead.
+The Compose file names the published images by digest; the
+[release notes](https://github.com/hungchenhsu/ellinden/releases) say how to verify them.
+You can also [build from source](docs/quickstart.md#build-from-source).
 
 Already running a forge? See how to [hand agent commits to Gitea for human review](docs/gitea-handoff.md).
 
