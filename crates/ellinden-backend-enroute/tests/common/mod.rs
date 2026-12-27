@@ -6,7 +6,11 @@ use std::{
     time::Duration,
 };
 
+use bucket::Bucket;
 use ellinden_backend_enroute::EnrouteBackend;
+
+#[path = "../../../ellinden-server/tests/common/bucket.rs"]
+mod bucket;
 
 pub struct Server {
     child: Child,
@@ -50,8 +54,11 @@ impl Server {
         let api = format!("http://127.0.0.1:{}", ports[0]);
         let git = format!("http://127.0.0.1:{}/", ports[1]);
         let config = directory.path().join("enroute.toml");
+        let bucket = Bucket::for_root(directory.path());
         std::fs::write(&config, format!(
-            "[bucket]\nuri = 'file://{root}/objects'\n[node]\ndata_dir = '{root}/node'\ninternal_listen = '127.0.0.1:{internal}'\ncpu_threads = 2\n[listen]\napi = '127.0.0.1:{api}'\ngit = '127.0.0.1:{git}'\n[git]\nallow_private_remotes = true\n",
+            "{bucket}[node]\ndata_dir = '{root}/node'\ninternal_listen = '127.0.0.1:{internal}'\ncpu_threads = 2\n[listen]\napi = '127.0.0.1:{api}'\ngit = '127.0.0.1:{git}'\n[git]\nallow_private_remotes = true\n{layers}",
+            bucket = bucket.config(),
+            layers = if bucket.is_remote() { "[layers]\ninline_layer = 0\n" } else { "" },
             root = directory.path().display(), internal = ports[2], api = ports[0], git = ports[1],
         )).unwrap();
         drop(sockets);

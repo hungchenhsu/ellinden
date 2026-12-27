@@ -120,5 +120,76 @@ jobs:
           ELLINDEN_TEST_POSTGRES_URL: postgres://ellinden:ellinden-ci@127.0.0.1:5432/postgres
           ELLINDEN_TEST_REQUIRE_POSTGRES: "1"
         run: cargo test --locked -p ellinden-server --test service --test transports --test lifecycle --test durability -- --ignored
+      - name: Start a disposable S3-compatible store
+        env:
+          # Made up for this container, which only this job can reach.
+          AWS_ACCESS_KEY_ID: ellinden-ci
+          AWS_SECRET_ACCESS_KEY: ellinden-ci-secret
+          AWS_REGION: us-east-1
+          AWS_ENDPOINT_URL: http://127.0.0.1:8333
+        run: |
+          cat > "$RUNNER_TEMP/s3.json" <<EOF
+          {"identities": [{"name": "ci", "actions": ["Admin", "Read", "List", "Tagging", "Write"],
+            "credentials": [{"accessKey": "$AWS_ACCESS_KEY_ID", "secretKey": "$AWS_SECRET_ACCESS_KEY"}]}]}
+          EOF
+          docker run --detach --name s3 --publish 127.0.0.1:8333:8333 \
+            --volume "$RUNNER_TEMP/s3.json:/etc/s3.json:ro" \
+            chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f \
+            server -s3 -s3.config=/etc/s3.json
+          for attempt in $(seq 60); do
+            if aws s3api create-bucket --bucket ellinden-test 2> "$RUNNER_TEMP/s3-error"; then break; fi
+            if grep BucketAlready "$RUNNER_TEMP/s3-error"; then break; fi
+            if [ "$attempt" = 60 ]; then cat "$RUNNER_TEMP/s3-error"; docker logs --tail 50 s3; exit 1; fi
+            sleep 1
+          done
+      - name: Check that the store refuses a wrong secret and stale conditional writes
+        # Enroute loses updates without an error on a store that ignores them.
+        env:
+          AWS_ACCESS_KEY_ID: ellinden-ci
+          AWS_SECRET_ACCESS_KEY: ellinden-ci-secret
+          AWS_REGION: us-east-1
+          AWS_ENDPOINT_URL: http://127.0.0.1:8333
+        run: |
+          refused() {
+            local expected="$1"; shift
+            if "$@" 2> "$RUNNER_TEMP/s3-error"; then echo "::error::accepted: $*"; exit 1; fi
+            # Any other error would not show that the store checked the condition.
+            grep "$expected" "$RUNNER_TEMP/s3-error" || { cat "$RUNNER_TEMP/s3-error"; exit 1; }
+          }
+          echo first > "$RUNNER_TEMP/first"; echo second > "$RUNNER_TEMP/second"
+          put() { aws s3api put-object --bucket ellinden-test --key conditional --query ETag --output text "$@"; }
+          AWS_SECRET_ACCESS_KEY=wrong refused SignatureDoesNotMatch put --body "$RUNNER_TEMP/first"
+          first=$(put --body "$RUNNER_TEMP/first" --if-none-match '*')
+          refused PreconditionFailed put --body "$RUNNER_TEMP/second" --if-none-match '*'
+          put --body "$RUNNER_TEMP/second" --if-match "$first"
+          refused PreconditionFailed put --body "$RUNNER_TEMP/first" --if-match "$first"
+          aws s3 cp s3://ellinden-test/conditional - | grep second
+      - name: Run the integration suites against the S3-compatible store
+        env:
+          ENROUTE_BIN: ${{ github.workspace }}/target/enroute/target/debug/enroute
+          MCP_CLIENT_PYTHON: ${{ runner.temp }}/mcp-client/bin/python
+          ELLINDEN_TEST_BUCKET: s3://ellinden-test?endpoint=http://127.0.0.1:8333&region=us-east-1&allow_http=true
+          AWS_ACCESS_KEY_ID: ellinden-ci
+          AWS_SECRET_ACCESS_KEY: ellinden-ci-secret
+        run: |
+          cargo test --locked -p ellinden-backend-enroute --test backend --test conformance -- --ignored
+          cargo test --locked -p ellinden-server --test service --test transports --test lifecycle --test durability -- --ignored
+      - name: Check that every suite stored layers in the bucket
+        # A suite that missed the variable would pass on a local directory.
+        env:
+          AWS_ACCESS_KEY_ID: ellinden-ci
+          AWS_SECRET_ACCESS_KEY: ellinden-ci-secret
+          AWS_REGION: us-east-1
+          AWS_ENDPOINT_URL: http://127.0.0.1:8333
+        run: |
+          for suite in backend conformance service transports lifecycle durability; do
+            aws s3api list-objects-v2 --bucket ellinden-test --prefix "$suite/" --query 'Contents[].Key' --output text > "$RUNNER_TEMP/keys"
+            layers=$(tr '\t' '\n' < "$RUNNER_TEMP/keys" | grep -c '\.layer$' || true)
+            echo "$suite: $layers layers"
+            if [ "$layers" = 0 ]; then echo "::error::$suite stored no layer in the bucket"; exit 1; fi
+          done
+      - name: Show the store's log on failure
+        if: failure()
+        run: docker logs --tail 100 s3 || true
       - name: Verify source remained pinned
         run: python3 scripts/prepare_enroute.py --verify

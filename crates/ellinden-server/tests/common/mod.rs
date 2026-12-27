@@ -4,11 +4,13 @@ use std::{
     time::Duration,
 };
 
+use bucket::Bucket;
 use ellinden_backend_enroute::EnrouteBackend;
 
 pub struct Server {
     child: Child,
     _directory: tempfile::TempDir,
+    bucket: Bucket,
     pub git: String,
     #[allow(dead_code)]
     pub api: String,
@@ -24,23 +26,12 @@ impl Drop for Server {
 
 impl Server {
     #[allow(dead_code)]
-    pub fn layer_files(&self, repository: &str) -> Vec<std::path::PathBuf> {
-        let path = self
-            ._directory
-            .path()
-            .join("objects/data/repos")
-            .join(repository)
-            .join("layers");
-        std::fs::read_dir(path)
-            .into_iter()
-            .flatten()
-            .filter_map(Result::ok)
-            .map(|entry| entry.path())
-            .filter(|path| {
-                path.extension()
-                    .is_some_and(|extension| extension == "layer")
-            })
-            .collect()
+    pub fn layer_files(&self, repository: &str) -> Vec<String> {
+        let mut files = self
+            .bucket
+            .list(&format!("data/repos/{repository}/layers/"));
+        files.retain(|path| path.ends_with(".layer"));
+        files
     }
 
     #[allow(dead_code)]
@@ -77,17 +68,20 @@ impl Server {
         let api = format!("http://127.0.0.1:{}", ports[0]);
         let git = format!("http://127.0.0.1:{}/", ports[1]);
         let config = directory.path().join("enroute.toml");
+        let bucket = Bucket::for_root(directory.path());
         let mut contents = format!(
-            "[bucket]\nuri = 'file://{root}/objects'\n[node]\ndata_dir = '{root}/node'\ninternal_listen = '127.0.0.1:{internal}'\ncpu_threads = 2\n[listen]\napi = '127.0.0.1:{api}'\ngit = '127.0.0.1:{git}'\n[git]\nallow_private_remotes = true\ncreate_on_push = false\n",
+            "{bucket}[node]\ndata_dir = '{root}/node'\ninternal_listen = '127.0.0.1:{internal}'\ncpu_threads = 2\n[listen]\napi = '127.0.0.1:{api}'\ngit = '127.0.0.1:{git}'\n[git]\nallow_private_remotes = true\ncreate_on_push = false\n",
+            bucket = bucket.config(),
             root = directory.path().display(),
             internal = ports[2],
             api = ports[0],
             git = ports[1],
         );
+        if short_sweep || bucket.is_remote() {
+            contents.push_str("[layers]\ninline_layer = 0\n");
+        }
         if short_sweep {
-            contents.push_str(
-                "[layers]\ninline_layer = 0\nsweep_interval = '100ms'\nsweep_retention = '300ms'\n",
-            );
+            contents.push_str("sweep_interval = '100ms'\nsweep_retention = '300ms'\n");
         }
         if let Some((endpoint, pem)) = hooks {
             contents.push_str(&format!(
@@ -107,6 +101,7 @@ impl Server {
                 return Some(Self {
                     child,
                     _directory: directory,
+                    bucket,
                     git,
                     api,
                     backend,
@@ -123,4 +118,5 @@ impl Server {
     }
 }
 
+pub mod bucket;
 pub mod metadata;
