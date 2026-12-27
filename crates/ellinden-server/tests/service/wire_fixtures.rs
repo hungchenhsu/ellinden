@@ -183,7 +183,7 @@ async fn success_bodies_match_the_pre_schema_wire_fixtures() {
     capture.record("get_reclamation", r.clone()).await;
     capture.record("delete_repository", r).await;
     let names: BTreeSet<_> = tools()
-        .into_iter()
+        .iter()
         .map(|tool| tool["name"].as_str().unwrap().to_owned())
         .collect();
     assert_eq!(names, capture.samples.keys().cloned().collect());
