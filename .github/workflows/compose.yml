@@ -69,3 +69,21 @@ jobs:
       - uses: ./.github/actions/compose-check
         with:
           start: docker compose up --build -d --wait
+      - name: Refuse to back up a deployment whose objects are in a bucket
+        # Nothing starts, so no bucket is needed. The backup is not told about the
+        # override file: it must read the configuration that the container has.
+        run: |
+          sed 's|^uri = .*|uri = "s3://example/prefix?region=us-east-1"|' deploy/enroute.toml > "$RUNNER_TEMP/enroute-s3.toml"
+          cat > "$RUNNER_TEMP/compose.s3.yaml" <<EOF
+          services:
+            enroute:
+              volumes: ["$RUNNER_TEMP/enroute-s3.toml:/etc/enroute.toml:ro"]
+          EOF
+          COMPOSE_FILE="compose.yaml:$RUNNER_TEMP/compose.s3.yaml" docker compose create
+          if python3 scripts/compose_backup.py backup "$RUNNER_TEMP/bucket-backup" 2> "$RUNNER_TEMP/refusal"; then
+            echo "::error::A backup without the bucket's objects was reported as complete"
+            exit 1
+          fi
+          grep "bucket.uri in the enroute container is not a plain file:// path" "$RUNNER_TEMP/refusal" || { cat "$RUNNER_TEMP/refusal"; exit 1; }
+          test ! -e "$RUNNER_TEMP/bucket-backup"
+          docker compose down --volumes

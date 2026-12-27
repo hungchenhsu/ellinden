@@ -31,6 +31,10 @@ COMPLETE = {
 }
 
 
+CONFIG = '[bucket]\nuri = "file:///var/lib/enroute/objects"\n'
+BUCKET = '[bucket]\nuri = "s3://private-name/prefix?region=us-east-1"\n'
+
+
 def archive(files: dict[str, bytes]) -> bytes:
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w") as output:
@@ -46,9 +50,15 @@ class FakeDocker:
 
     `archive` streams a real archive of the service's volume; `extract`
     records which bytes were extracted into which service and mount point.
+    `config` is the file in the enroute container.
     """
 
-    def __init__(self, volumes=None, containers="abc123\n", nonempty=(), probe_failure=None):
+    def __init__(
+        self, volumes=None, containers="abc123\n", nonempty=(), probe_failure=None, config=CONFIG,
+        cleanup_code=0,
+    ):
+        self.cleanup_code = cleanup_code
+        self.config = config
         self.volumes = COMPLETE if volumes is None else volumes
         self.containers = containers
         self.nonempty = set(nonempty)
@@ -61,6 +71,11 @@ class FakeDocker:
         args = command[2:]
         if args[:3] == ["ps", "--all", "--quiet"]:
             return subprocess.CompletedProcess(command, 0, stdout=self.containers)
+        if args[:1] == ["cp"]:
+            assert args[1:] == ["--follow-link", "enroute:/etc/enroute.toml", "-"]
+            return subprocess.CompletedProcess(
+                command, 0, stdout=archive({"enroute.toml": self.config.encode()}),
+            )
         if args[:1] == ["run"]:
             index = args.index("--entrypoint")
             program, service, rest = args[index + 1], args[index + 2], args[index + 3:]
@@ -82,6 +97,10 @@ class FakeDocker:
                 self.events.append((f"sentinel-{kind}", service))
             return subprocess.CompletedProcess(command, 0)
         self.events.append(("compose", *args))
+        if args[0] == "rm" and self.cleanup_code:
+            if check:
+                raise subprocess.CalledProcessError(self.cleanup_code, command)
+            return subprocess.CompletedProcess(command, self.cleanup_code)
         return subprocess.CompletedProcess(command, 0, stdout="")
 
 
@@ -135,6 +154,40 @@ class ComposeBackupTests(unittest.TestCase):
         self.assertEqual(docker.events[-1], ("compose", "up", "-d", "--wait"))
         self.assertFalse((self.backup / "manifest.json").exists())
 
+    def test_backup_refuses_objects_outside_the_volume_before_any_change(self) -> None:
+        for uri in (
+            "s3://private-name/prefix?region=us-east-1", "gs://private-name", "memory:///",
+            "file:///srv/private-name", "file:///var/lib/enroute",
+            "file:///var/lib/enroute/../private-name", "file:///var/lib/enroute-private-name",
+            "/srv/private-name", "${BUCKET}/private-name", "",
+            "file:///var/lib/enroute/${PRIVATE}/private-name",
+            "file:///var/lib/enroute/%2e%2e/private-name",
+            "${BUCKET}/private-name?endpoint=https://private-name",
+        ):
+            with self.subTest(uri):
+                docker = FakeDocker(config=f'[bucket]\nuri = "{uri}"\n')
+                with self.assertRaisesRegex(SystemExit, "not a plain file:// path inside /var/lib/enroute") as refusal:
+                    self.run_backup(docker)
+                self.assertNotIn("private-name", str(refusal.exception))
+                self.assertEqual(docker.events, [])
+                self.assertFalse(self.backup.exists())
+
+    def test_backup_refuses_a_configuration_it_cannot_read(self) -> None:
+        for config in ("", "[bucket]\n", "[bucket]\nuri = 1\n", "bucket = 1\n", "not toml"):
+            with self.subTest(config):
+                docker = FakeDocker(config=config)
+                with self.assertRaisesRegex(SystemExit, "Cannot read bucket.uri"):
+                    self.run_backup(docker)
+                self.assertEqual(docker.events, [])
+
+    def test_backup_requires_the_objects_directory_that_enroute_uses(self) -> None:
+        moved = '[bucket]\nuri = "file:///var/lib/enroute/other/place"\n'
+        docker = FakeDocker(config=moved)
+        with self.assertRaisesRegex(SystemExit, "lacks other/place"):
+            self.run_backup(docker)
+        self.assertEqual(docker.events[-1], ("compose", "up", "-d", "--wait"))
+        self.assertFalse((self.backup / "manifest.json").exists())
+
     def test_backup_refuses_a_nonempty_directory(self) -> None:
         self.backup.mkdir()
         (self.backup / "old").write_text("x")
@@ -175,7 +228,33 @@ class ComposeBackupTests(unittest.TestCase):
         docker = FakeDocker(containers="", nonempty={"enroute"})
         with self.assertRaises(SystemExit):
             self.run_restore(docker)
-        self.assertFalse(any(event[0] in ("extract", "sentinel-create") for event in docker.events))
+        self.assertEqual(docker.events, [("compose", "create"), ("compose", "rm", "--force")])
+
+    def test_restore_into_a_deployment_with_a_bucket_is_refused_before_extracting(self) -> None:
+        self.run_backup(FakeDocker())
+        docker = FakeDocker(containers="", config=BUCKET)
+        with self.assertRaisesRegex(SystemExit, "not a plain file:// path inside /var/lib/enroute"):
+            self.run_restore(docker)
+        self.assertEqual(docker.events, [("compose", "create"), ("compose", "rm", "--force")])
+
+    def test_a_failed_cleanup_does_not_hide_why_the_restore_was_refused(self) -> None:
+        self.run_backup(FakeDocker())
+        docker = FakeDocker(containers="", config=BUCKET, cleanup_code=1)
+        with self.assertRaisesRegex(SystemExit, "not a plain file:// path"):
+            self.run_restore(docker)
+
+    def test_restore_refuses_an_old_backup_that_lacks_the_objects(self) -> None:
+        self.run_backup(FakeDocker())
+        path = self.backup / "enroute-data.tar"
+        path.write_bytes(archive({"node/state": b"node"}))
+        manifest_path = self.backup / "manifest.json"
+        manifest = json.loads(manifest_path.read_text())
+        manifest["archives"]["enroute-data"] = BACKUP.sha256(path)
+        manifest_path.write_text(json.dumps(manifest))
+        docker = FakeDocker(containers="")
+        with self.assertRaisesRegex(SystemExit, "lacks objects"):
+            self.run_restore(docker)
+        self.assertEqual(docker.events, [("compose", "create"), ("compose", "rm", "--force")])
 
     def test_a_failed_emptiness_probe_is_not_reported_as_a_nonempty_volume(self) -> None:
         self.run_backup(FakeDocker())

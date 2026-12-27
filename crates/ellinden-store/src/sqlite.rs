@@ -126,13 +126,17 @@ impl SqliteStore {
             .foreign_keys(true)
             .synchronous(SqliteSynchronous::Full)
             .busy_timeout(Duration::from_secs(5));
+        // The pool tests a connection when it is returned. A second test before
+        // each use would only be another round trip to the connection's thread.
         let writer = SqlitePoolOptions::new()
             .max_connections(1)
+            .test_before_acquire(false)
             .connect_with(options.clone())
             .await?;
         sqlx::migrate!("./migrations/sqlite").run(&writer).await?;
         let readers = SqlitePoolOptions::new()
             .max_connections(4)
+            .test_before_acquire(false)
             .connect_with(options.create_if_missing(false).read_only(true))
             .await?;
         Ok(Self {
@@ -754,18 +758,15 @@ impl Store for SqliteStore {
         tenant: &TenantId,
         id: &RepositoryId,
     ) -> StoreResult<RepositoryRecord> {
-        let mut tx = self.readers.begin().await?;
         let row = sqlx::query(
             "SELECT * FROM repositories WHERE tenant_id = ? AND id = ? AND state != 'deleted'",
         )
         .bind(tenant.as_str())
         .bind(id.as_str())
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&self.readers)
         .await?
         .ok_or_else(|| request(ErrorCode::NotFound))?;
-        let result = repository(&row)?;
-        tx.commit().await?;
-        Ok(result)
+        repository(&row)
     }
 
     async fn deployment_generation_instances(&self) -> StoreResult<Vec<String>> {
